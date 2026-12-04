@@ -27,6 +27,10 @@ public class Shooter {
         shooter2.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
 
+        //shooter1.setVelocityPIDFCoefficients(P, I, D, F);
+        //shooter2.setVelocityPIDFCoefficients(P, I, D, F);
+
+
 
     }
     //tPs = ticks per sec

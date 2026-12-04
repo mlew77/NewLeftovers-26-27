@@ -1,4 +1,7 @@
 package org.firstinspires.ftc.teamcode.utilities;
 
-public class Alliance {
+/** Which alliance the robot is on for this match. Set it once during init. */
+public enum Alliance {
+    RED,
+    BLUE
 }
