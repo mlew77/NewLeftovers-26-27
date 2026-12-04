@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.testopmodes;
 
 import com.pedropathing.follower.Follower;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
@@ -11,6 +11,8 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import org.firstinspires.ftc.teamcode.subsystems.Rotator;
+import org.firstinspires.ftc.teamcode.utilities.PoseStorage;
 
 /*
  * Controls (gamepad 1)
@@ -32,7 +34,7 @@ public class BetterTeleOp extends OpMode {
     private static final double HEADING_KP = 2.0;            // turn power per radian of heading error
     private static final double HEADING_TOLERANCE = 0.02;    // radians (~1 degree) counted as "on target"
 
-    private static final double HIVE_X = 64.3;               // hive position used by right-trigger robot aim
+    private static final double HIVE_X = 64.3;               // hive position (inches) for right-trigger aim and the turret
     private static final double HIVE_Y = 58.8;
 
     private static final double INTAKE_POWER = 1.0;
@@ -54,7 +56,7 @@ public class BetterTeleOp extends OpMode {
     private DcMotorEx shooter1;   // DcMotorEx so we can read its velocity
     private DcMotorEx shooter2;
     private Servo hood;
-    private Servo turret;
+    private Rotator rotator;      // turns the shooter
 
     // ---------------- State ----------------
     private enum ShotState { IDLE, SPINNING_UP, FIRING }
@@ -70,20 +72,23 @@ public class BetterTeleOp extends OpMode {
     public void init() {
         follower = Constants.create(hardwareMap);
 
+        // Start where auton left off. If auton didn't save a pose, keep whatever the Pinpoint already has.
+        if (PoseStorage.hasPose()) {
+            follower.setPose(PoseStorage.getPose());
+        }
+        PoseStorage.addTelemetry(telemetry);
+
         intake = hardwareMap.get(DcMotor.class, "intake");
         transfer = hardwareMap.get(DcMotor.class, "transfer");
         shooter1 = hardwareMap.get(DcMotorEx.class, "shooter1");
         shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2");
         hood = hardwareMap.get(Servo.class, "shootangle");
-        turret = hardwareMap.get(Servo.class, "turret");
+        rotator = new Rotator(hardwareMap);
 
         intake.setDirection(DcMotorSimple.Direction.REVERSE);
         transfer.setDirection(DcMotorSimple.Direction.FORWARD);
         shooter1.setDirection(DcMotorSimple.Direction.REVERSE);
         shooter2.setDirection(DcMotorSimple.Direction.FORWARD);
-
-        // Give the 5-turn turret servo its full range of travel.
-        ShooterAim.configure(turret);
     }
 
     @Override
@@ -202,12 +207,11 @@ public class BetterTeleOp extends OpMode {
 
         if (shooting) {
             // Keep the turret on the hive the whole time, even while driving.
-            turret.setPosition(ShooterAim.servoPosition(
-                    follower.pose().x(), follower.pose().y(), follower.pose().heading()));
+            rotator.aimAt(follower.pose(), HIVE_X, HIVE_Y);
             hoodAngle = HOOD_SHOOT_ANGLE;
         } else {
             // Not shooting: point the turret straight forward.
-            turret.setPosition(ShooterAim.NEUTRAL_POSITION);
+            rotator.center();
         }
 
         double shooterPower = shooting ? SHOOTER_POWER : 0.0;
@@ -218,8 +222,7 @@ public class BetterTeleOp extends OpMode {
         telemetry.addData("Shot State", shotState);
         telemetry.addData("Shooter Power", shooterPower);
         telemetry.addData("Shooter Velocity (ticks/s)", velocity);
-        telemetry.addData("Turret Angle (deg)", ShooterAim.angleToHive(
-                follower.pose().x(), follower.pose().y(), follower.pose().heading()));
+        rotator.addTelemetry(telemetry);
         telemetry.addData("Hood Angle (deg)", hoodAngle);
     }
 
