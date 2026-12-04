@@ -1,26 +1,41 @@
 package org.firstinspires.ftc.teamcode.opmodes;
 
-import com.pedropathing.follower.Follower;
+import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.hardware.DcMotor;
-import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
-import org.firstinspires.ftc.teamcode.pedro.Constants;
+
+import org.firstinspires.ftc.teamcode.subsystems.Drive;
+import org.firstinspires.ftc.teamcode.subsystems.Intake;
+import org.firstinspires.ftc.teamcode.subsystems.Rotator;
+import org.firstinspires.ftc.teamcode.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.subsystems.ShooterAim;
+import org.firstinspires.ftc.teamcode.subsystems.ShooterAngle;
+import org.firstinspires.ftc.teamcode.subsystems.Transfer;
+import org.firstinspires.ftc.teamcode.subsystems.Vision;
+import org.firstinspires.ftc.teamcode.utilities.Alliance;
+import org.firstinspires.ftc.teamcode.utilities.PoseStorage;
+import org.firstinspires.ftc.teamcode.utilities.ShotTable;
 
 /*
+ * Before pressing start (init)
+ *   X ..................... blue alliance (default)
+ *   B ..................... red alliance
+ *
  * Controls (gamepad 1)
  *   Left stick ............ drive / strafe
  *   Right stick X ......... turn (heading holds when you let go)
  *   Right trigger (hold) .. turn the whole robot to face the hive
- *   A ..................... reset pose to (0, 0, 0)
+ *   A ..................... reset pose to (0, 0, 0): press it at your start spot
  *   B ..................... toggle intake + transfer
  *   X ..................... start / stop shooting
- *                           (aims turret -> spins up shooter -> feeds with transfer once up to speed)
+ *                           (turret aims -> shooter spins up -> transfer feeds once up to speed)
+ *   Left bumper (hold) .... run intake + transfer backward to clear a jam
+ *
+ * Shooter speed and hood angle come from ShotTable, looked up by the distance to the hive.
+ * The transfer only feeds while the turret can reach the hive. If the hive is past the turret's
+ * limit, telemetry says so: hold the right trigger to face it.
  */
 @TeleOp(name = "teleop")
 public class teleop extends OpMode {
@@ -32,100 +47,117 @@ public class teleop extends OpMode {
     private static final double HEADING_KP = 2.0;            // turn power per radian of heading error
     private static final double HEADING_TOLERANCE = 0.02;    // radians (~1 degree) counted as "on target"
 
-    private static final double HIVE_X = 64.3;               // hive position used by right-trigger robot aim
-    private static final double HIVE_Y = 58.8;
-
-    private static final double INTAKE_POWER = 1.0;
-    private static final double TRANSFER_POWER = 1.0;
-    private static final double SHOOTER_POWER = 0.3;
-    private static final double HOOD_SHOOT_ANGLE = 75;       // degrees
-    private static final double HOOD_SERVO_RANGE = 300;      // degrees the hood servo covers from 0.0 to 1.0
-
-    // Shooter counts as "up to speed" once shooter1's encoder reads at least this (ticks per second).
-    // Placeholder: spin the shooter, read "Shooter Velocity" on telemetry, and set this to ~95% of it.
-    private static final double SHOOTER_READY_VELOCITY = 800;
-    // Fire anyway after this long, so shooting still works if the encoder isn't plugged in.
+    // Fire anyway after this long, in case the shooter never quite gets inside Shooter's speed tolerance.
     private static final double MAX_SPINUP_SECONDS = 1.5;
 
-    // ---------------- Hardware ----------------
-    private Follower follower;
-    private DcMotor intake;
-    private DcMotor transfer;
-    private DcMotorEx shooter1;   // DcMotorEx so we can read its velocity
-    private DcMotorEx shooter2;
-    private Servo hood;
-    private Servo turret;
+    // Only use a pose saved by auton if it's this fresh; anything older is from some other run.
+    private static final double MAX_SAVED_POSE_AGE_SECONDS = 60;
+
+    // ---------------- Subsystems ----------------
+    private Drive drive;
+    private Intake intake;
+    private Transfer transfer;
+    private Shooter shooter;
+    private ShooterAngle hood;
+    private Rotator rotator;
+    private Vision vision;
 
     // ---------------- State ----------------
     private enum ShotState { IDLE, SPINNING_UP, FIRING }
 
+    private Alliance alliance = Alliance.BLUE;
     private double targetHeading = 0.0;      // heading the robot is trying to hold or face (radians)
     private boolean holdingHeading = false;  // true once the turn stick is released and a heading is locked
     private boolean intakeOn = false;
-    private double hoodAngle = 0.0;          // degrees
     private ShotState shotState = ShotState.IDLE;
     private final ElapsedTime shotTimer = new ElapsedTime();   // time since spin-up started
+    private String poseSource = "";
 
     @Override
     public void init() {
-        follower = Constants.create(hardwareMap);
+        drive = new Drive(hardwareMap);
+        intake = new Intake(hardwareMap);
+        transfer = new Transfer(hardwareMap);
+        shooter = new Shooter(hardwareMap);
+        hood = new ShooterAngle(hardwareMap);
+        rotator = new Rotator(hardwareMap);
+        vision = new Vision(hardwareMap);
+        vision.setAlliance(alliance);
 
-        intake = hardwareMap.get(DcMotor.class, "intake");
-        transfer = hardwareMap.get(DcMotor.class, "transfer");
-        shooter1 = hardwareMap.get(DcMotorEx.class, "shooter1");
-        shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2");
-        hood = hardwareMap.get(Servo.class, "shootangle");
-        turret = hardwareMap.get(Servo.class, "turret");
+        // Pick up where auton left off, if it just saved a pose.
+        if (PoseStorage.hasPose() && PoseStorage.secondsSinceSaved() < MAX_SAVED_POSE_AGE_SECONDS) {
+            drive.setPose(PoseStorage.getPose());
+            poseSource = "from auton";
+        } else {
+            poseSource = "(0, 0, 0): press A at your start spot";
+        }
+    }
 
-        intake.setDirection(DcMotorSimple.Direction.REVERSE);
-        transfer.setDirection(DcMotorSimple.Direction.FORWARD);
-        shooter1.setDirection(DcMotorSimple.Direction.REVERSE);
-        shooter2.setDirection(DcMotorSimple.Direction.FORWARD);
+    @Override
+    public void init_loop() {
+        if (gamepad1.xWasPressed()) {
+            setAlliance(Alliance.BLUE);
+        }
+        if (gamepad1.bWasPressed()) {
+            setAlliance(Alliance.RED);
+        }
 
-        // Give the 5-turn turret servo its full range of travel.
-        ShooterAim.configure(turret);
+        telemetry.addData("Alliance", "%s   (X = blue, B = red)", alliance);
+        if (!ShooterAim.isMeasured(alliance)) {
+            telemetry.addLine("!! Red hive point is a guess: measure it in ShooterAim");
+        }
+        telemetry.addData("Starting pose", poseSource);
     }
 
     @Override
     public void start() {
+        // Throw away button presses from init, so the X that picked blue doesn't also start shooting
+        // and a stray A doesn't wipe a pose that came from auton.
+        gamepad1.aWasPressed();
+        gamepad1.bWasPressed();
+        gamepad1.xWasPressed();
+
         // Start out holding whatever heading the robot is facing.
-        targetHeading = follower.pose().heading();
+        targetHeading = drive.getPose().heading();
+        hood.stow();
     }
 
     @Override
     public void loop() {
-        updateDrive();
-        updateIntake();
-        updateShooter();
-        updateTransfer();
-        follower.update();
+        // A: you're at the start spot, so zero the pose (ShooterAim's hive points are measured from here).
+        if (gamepad1.aWasPressed()) {
+            drive.setPose(Pose.zero());
+            targetHeading = 0.0;
+        }
+
+        Pose pose = drive.getPose();
+        transfer.update();   // counts balls coming in
+        vision.update();
+
+        updateDrive(pose);
+        updateShooter(pose);
+        updateIntakeAndTransfer();
+
+        drive.update();      // reads odometry and sends the drive powers
+
+        addTelemetry(pose);
     }
 
     // ---------------- Drive ----------------
 
-    private void updateDrive() {
-        // A: reset the robot's position and heading to zero.
-        if (gamepad1.a) {
-            follower.setX(0);
-            follower.setY(0);
-            follower.setHeading(0);
-            targetHeading = 0.0;
-        }
-
+    private void updateDrive(Pose pose) {
         // Sticks are negated so pushing forward/left gives positive values.
         double forward = deadzone(-gamepad1.left_stick_y, STICK_DEADZONE);
         double strafe = deadzone(-gamepad1.left_stick_x, STICK_DEADZONE);
         double turnInput = -gamepad1.right_stick_x;
         boolean aiming = gamepad1.right_trigger_pressed;
 
-        double x = follower.pose().x();
-        double y = follower.pose().y();
-        double heading = follower.pose().heading();
+        double heading = pose.heading();
 
         double turn;
         if (aiming) {
             // Right trigger held: turn the whole robot to face the hive.
-            targetHeading = Math.atan2(HIVE_Y - y, HIVE_X - x);
+            targetHeading = ShooterAim.headingToHive(pose, alliance);
             holdingHeading = false;
             turn = turnToward(targetHeading, heading);
         } else if (Math.abs(turnInput) > TURN_DEADZONE) {
@@ -142,14 +174,7 @@ public class teleop extends OpMode {
             turn = turnToward(targetHeading, heading);
         }
 
-        follower.manual(forward, strafe, turn);
-
-        telemetry.addData("Aiming", aiming);
-        telemetry.addData("Target Heading (deg)", Math.toDegrees(targetHeading));
-        telemetry.addData("Current Heading (deg)", Math.toDegrees(heading));
-        telemetry.addData("Turn Power", turn);
-        telemetry.addData("X", x);
-        telemetry.addData("Y", y);
+        drive.drive(forward, strafe, turn);
     }
 
     /** P-controller on heading. Returns turn power, or 0 once within tolerance. */
@@ -161,89 +186,110 @@ public class teleop extends OpMode {
         return Range.clip(error * HEADING_KP, -1.0, 1.0);
     }
 
-    // ---------------- Intake ----------------
-
-    private void updateIntake() {
-        // B toggles intake (and transfer, see updateTransfer).
-        if (gamepad1.bWasPressed()) {
-            intakeOn = !intakeOn;
-        }
-
-        intake.setPower(intakeOn ? INTAKE_POWER : 0.0);
-
-        telemetry.addData("Intake", intakeOn);
-    }
-
     // ---------------- Shooting sequence ----------------
     //
     //   IDLE --(X)--> SPINNING_UP --(up to speed or timeout)--> FIRING --(X)--> IDLE
     //   Pressing X during SPINNING_UP also cancels back to IDLE.
 
-    private void updateShooter() {
+    private void updateShooter(Pose pose) {
         // X starts the sequence, or stops it if it's already running.
         if (gamepad1.xWasPressed()) {
             if (shotState == ShotState.IDLE) {
                 shotState = ShotState.SPINNING_UP;
                 shotTimer.reset();
             } else {
+                if (shotState == ShotState.FIRING) {
+                    transfer.setBallCount(0);   // assume everything got shot
+                }
                 shotState = ShotState.IDLE;
+                shooter.stop();
             }
         }
 
-        double velocity = Math.abs(shooter1.getVelocity());
+        if (shotState == ShotState.IDLE) {
+            // Not shooting: point the turret straight forward. The hood stays where it was.
+            rotator.center();
+            return;
+        }
+
+        // Keep the turret on the hive and match speed + hood to the distance, even while driving.
+        double distance = ShooterAim.distanceToHive(pose, alliance);
+        shooter.shoot(ShotTable.velocity(distance));
+        hood.setPosition(ShotTable.hoodPosition(distance));
+        rotator.aimAt(pose, ShooterAim.hiveX(alliance), ShooterAim.hiveY(alliance));
 
         // Move on to firing once the shooter is up to speed (or we've waited long enough).
         if (shotState == ShotState.SPINNING_UP
-                && (velocity >= SHOOTER_READY_VELOCITY || shotTimer.seconds() >= MAX_SPINUP_SECONDS)) {
+                && (shooter.isAtSpeed() || shotTimer.seconds() >= MAX_SPINUP_SECONDS)) {
             shotState = ShotState.FIRING;
         }
-
-        boolean shooting = shotState != ShotState.IDLE;
-
-        if (shooting) {
-            // Keep the turret on the hive the whole time, even while driving.
-            turret.setPosition(ShooterAim.servoPosition(
-                    follower.pose().x(), follower.pose().y(), follower.pose().heading()));
-            hoodAngle = HOOD_SHOOT_ANGLE;
-        } else {
-            // Not shooting: point the turret straight forward.
-            turret.setPosition(ShooterAim.NEUTRAL_POSITION);
-        }
-
-        double shooterPower = shooting ? SHOOTER_POWER : 0.0;
-        shooter1.setPower(shooterPower);
-        shooter2.setPower(shooterPower);
-        hood.setPosition(hoodAngle / HOOD_SERVO_RANGE);
-
-        telemetry.addData("Shot State", shotState);
-        telemetry.addData("Shooter Power", shooterPower);
-        telemetry.addData("Shooter Velocity (ticks/s)", velocity);
-        telemetry.addData("Turret Angle (deg)", ShooterAim.angleToHive(
-                follower.pose().x(), follower.pose().y(), follower.pose().heading()));
-        telemetry.addData("Hood Angle (deg)", hoodAngle);
     }
 
-    // ---------------- Transfer ----------------
+    // ---------------- Intake + transfer ----------------
 
-    private void updateTransfer() {
-        boolean transferOn;
-        if (shotState == ShotState.FIRING) {
-            // Shooter is up to speed: feed balls in.
-            transferOn = true;
-        } else if (shotState == ShotState.SPINNING_UP) {
-            // Hold balls back until the shooter is ready, even if the intake is on.
-            transferOn = false;
-        } else {
-            // Not shooting: transfer follows the intake toggle (B).
-            transferOn = intakeOn;
+    private void updateIntakeAndTransfer() {
+        // B toggles the intake (and the transfer with it, when not shooting).
+        if (gamepad1.bWasPressed()) {
+            intakeOn = !intakeOn;
         }
 
-        transfer.setPower(transferOn ? TRANSFER_POWER : 0.0);
+        // Left bumper held: run everything backward to clear a jam. Beats everything else.
+        boolean ejecting = gamepad1.left_bumper;
 
-        telemetry.addData("Transfer", transferOn);
+        if (ejecting) {
+            intake.out();
+        } else if (intakeOn) {
+            intake.in();
+        } else {
+            intake.stop();
+        }
+
+        if (ejecting) {
+            transfer.reverse();
+        } else if (shotState == ShotState.FIRING && rotator.isOnTarget()) {
+            transfer.feed();   // up to speed and aimed: feed balls into the shooter
+        } else if (shotState != ShotState.IDLE) {
+            transfer.stop();   // spinning up, or the hive is past the turret's limit: hold balls back
+        } else if (intakeOn) {
+            transfer.feed();   // not shooting: transfer follows the intake toggle (B)
+        } else {
+            transfer.stop();
+        }
+    }
+
+    // ---------------- Telemetry ----------------
+
+    private void addTelemetry(Pose pose) {
+        telemetry.addData("Alliance", alliance);
+        if (!ShooterAim.isMeasured(alliance)) {
+            telemetry.addLine("!! Red hive point is a guess: measure it in ShooterAim");
+        }
+        telemetry.addData("Shot state", shotState);
+        if (shotState != ShotState.IDLE && !rotator.isOnTarget()) {
+            telemetry.addLine(">> Hive is past the turret's limit: hold RT to face it");
+        }
+        telemetry.addData("Hive distance (in)", "%.1f", ShooterAim.distanceToHive(pose, alliance));
+        telemetry.addData("Hive angle (deg, + = left)", "%.1f",
+                Math.toDegrees(ShooterAim.angleToHive(pose, alliance)));
+        telemetry.addData("Intake", intakeOn ? "on" : "off");
+        telemetry.addData("Target heading (deg)", "%.1f", Math.toDegrees(targetHeading));
+
+        drive.addTelemetry(telemetry);
+        shooter.addTelemetry(telemetry);
+        hood.addTelemetry(telemetry);
+        rotator.addTelemetry(telemetry);
+        transfer.addTelemetry(telemetry);
+        vision.addTelemetry(telemetry);
     }
 
     // ---------------- Helpers ----------------
+
+    private void setAlliance(Alliance newAlliance) {
+        if (newAlliance != alliance) {
+            alliance = newAlliance;
+            vision.setAlliance(alliance);   // switches the Limelight to this alliance's hive pipeline
+        }
+    }
 
     /** Returns 0 if the value is inside the deadzone, otherwise the value unchanged. */
     private static double deadzone(double value, double deadzone) {

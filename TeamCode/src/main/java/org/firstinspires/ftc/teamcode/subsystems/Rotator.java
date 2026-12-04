@@ -49,7 +49,7 @@ public class Rotator {
     private boolean onTarget = true;
 
     public Rotator(HardwareMap hardwareMap) {
-        rotator = hardwareMap.get(Servo.class, "rotator");
+        rotator = hardwareMap.get(Servo.class, "pivot");   // name in the robot configuration
 
         // The hub sends 600-2400 us by default, but the servo needs 500-2500 us for its
         // full 1800 degrees. Without this, every angle comes out ~10% short.

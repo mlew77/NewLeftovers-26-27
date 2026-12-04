@@ -18,6 +18,8 @@ public class Transfer {
 
     private static final double ballAbsent = 4.0;
 
+    private static final double FEED_POWER = 1.0;
+
     private int ballCount = 0;
 
     private boolean ballPresence = false;
@@ -34,6 +36,15 @@ public class Transfer {
 
 
     }
+
+    /** Moves balls up toward the shooter. If they go the wrong way, flip the direction in the constructor. */
+    public void feed() { transfer.setPower(FEED_POWER); }
+
+    /** Pushes balls back down toward the intake, to clear a jam. */
+    public void reverse() { transfer.setPower(-FEED_POWER); }
+
+    public void stop() { transfer.setPower(0); }
+
     public void update() {
         if (tracker == null) return;
 
