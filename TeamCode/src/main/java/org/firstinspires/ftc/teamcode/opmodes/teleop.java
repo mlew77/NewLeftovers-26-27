@@ -10,7 +10,6 @@ import org.firstinspires.ftc.teamcode.subsystems.Drive;
 import org.firstinspires.ftc.teamcode.subsystems.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Rotator;
 import org.firstinspires.ftc.teamcode.subsystems.Shooter;
-import org.firstinspires.ftc.teamcode.subsystems.ShooterAim;
 import org.firstinspires.ftc.teamcode.subsystems.ShooterAngle;
 import org.firstinspires.ftc.teamcode.subsystems.Transfer;
 import org.firstinspires.ftc.teamcode.subsystems.Vision;
@@ -46,6 +45,18 @@ public class teleop extends OpMode {
 
     private static final double HEADING_KP = 2.0;            // turn power per radian of heading error
     private static final double HEADING_TOLERANCE = 0.02;    // radians (~1 degree) counted as "on target"
+
+    // Hive points (inches), in the same coordinates as the robot's pose. Right now that means: park at
+    // your start spot and press A (the pose becomes 0, 0, 0), then measure from there:
+    //   X = inches forward, Y = inches to the left (the way the robot was facing when you pressed A).
+    // Once auton saves poses with PoseStorage, re-measure these in auton's coordinates instead.
+    private static final double BLUE_HIVE_X = 64.3;          // measured from blue's start spot
+    private static final double BLUE_HIVE_Y = 58.8;
+    // Red: NOT MEASURED YET. This is blue's point mirrored (Y flipped), which is only right if red's
+    // start spot is the mirror image of blue's. Measure it, then set RED_HIVE_MEASURED to true.
+    private static final double RED_HIVE_X = 64.3;
+    private static final double RED_HIVE_Y = -58.8;
+    private static final boolean RED_HIVE_MEASURED = false;
 
     // Fire anyway after this long, in case the shooter never quite gets inside Shooter's speed tolerance.
     private static final double MAX_SPINUP_SECONDS = 1.5;
@@ -103,8 +114,8 @@ public class teleop extends OpMode {
         }
 
         telemetry.addData("Alliance", "%s   (X = blue, B = red)", alliance);
-        if (!ShooterAim.isMeasured(alliance)) {
-            telemetry.addLine("!! Red hive point is a guess: measure it in ShooterAim");
+        if (!hiveMeasured()) {
+            telemetry.addLine("!! Red hive point is a guess: measure it (RED_HIVE in teleop)");
         }
         telemetry.addData("Starting pose", poseSource);
     }
@@ -124,7 +135,7 @@ public class teleop extends OpMode {
 
     @Override
     public void loop() {
-        // A: you're at the start spot, so zero the pose (ShooterAim's hive points are measured from here).
+        // A: you're at the start spot, so zero the pose (the hive points above are measured from here).
         if (gamepad1.aWasPressed()) {
             drive.setPose(Pose.zero());
             targetHeading = 0.0;
@@ -157,7 +168,7 @@ public class teleop extends OpMode {
         double turn;
         if (aiming) {
             // Right trigger held: turn the whole robot to face the hive.
-            targetHeading = ShooterAim.headingToHive(pose, alliance);
+            targetHeading = Math.atan2(hiveY() - pose.y(), hiveX() - pose.x());
             holdingHeading = false;
             turn = turnToward(targetHeading, heading);
         } else if (Math.abs(turnInput) > TURN_DEADZONE) {
@@ -213,10 +224,10 @@ public class teleop extends OpMode {
         }
 
         // Keep the turret on the hive and match speed + hood to the distance, even while driving.
-        double distance = ShooterAim.distanceToHive(pose, alliance);
+        double distance = distanceToHive(pose);
         shooter.shoot(ShotTable.velocity(distance));
         hood.setPosition(ShotTable.hoodPosition(distance));
-        rotator.aimAt(pose, ShooterAim.hiveX(alliance), ShooterAim.hiveY(alliance));
+        rotator.aimAt(pose, hiveX(), hiveY());
 
         // Move on to firing once the shooter is up to speed (or we've waited long enough).
         if (shotState == ShotState.SPINNING_UP
@@ -261,16 +272,16 @@ public class teleop extends OpMode {
 
     private void addTelemetry(Pose pose) {
         telemetry.addData("Alliance", alliance);
-        if (!ShooterAim.isMeasured(alliance)) {
-            telemetry.addLine("!! Red hive point is a guess: measure it in ShooterAim");
+        if (!hiveMeasured()) {
+            telemetry.addLine("!! Red hive point is a guess: measure it (RED_HIVE in teleop)");
         }
         telemetry.addData("Shot state", shotState);
         if (shotState != ShotState.IDLE && !rotator.isOnTarget()) {
             telemetry.addLine(">> Hive is past the turret's limit: hold RT to face it");
         }
-        telemetry.addData("Hive distance (in)", "%.1f", ShooterAim.distanceToHive(pose, alliance));
+        telemetry.addData("Hive distance (in)", "%.1f", distanceToHive(pose));
         telemetry.addData("Hive angle (deg, + = left)", "%.1f",
-                Math.toDegrees(ShooterAim.angleToHive(pose, alliance)));
+                Math.toDegrees(Rotator.angleTo(pose, hiveX(), hiveY())));
         telemetry.addData("Intake", intakeOn ? "on" : "off");
         telemetry.addData("Target heading (deg)", "%.1f", Math.toDegrees(targetHeading));
 
@@ -280,6 +291,26 @@ public class teleop extends OpMode {
         rotator.addTelemetry(telemetry);
         transfer.addTelemetry(telemetry);
         vision.addTelemetry(telemetry);
+    }
+
+    // ---------------- Hive ----------------
+
+    private double hiveX() {
+        return alliance == Alliance.RED ? RED_HIVE_X : BLUE_HIVE_X;
+    }
+
+    private double hiveY() {
+        return alliance == Alliance.RED ? RED_HIVE_Y : BLUE_HIVE_Y;
+    }
+
+    /** False while this alliance's hive point is still a guess. */
+    private boolean hiveMeasured() {
+        return alliance == Alliance.BLUE || RED_HIVE_MEASURED;
+    }
+
+    /** Floor distance from the robot's center to the hive point, in inches. ShotTable rows use this. */
+    private double distanceToHive(Pose pose) {
+        return Math.hypot(hiveX() - pose.x(), hiveY() - pose.y());
     }
 
     // ---------------- Helpers ----------------
