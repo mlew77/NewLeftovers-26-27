@@ -8,7 +8,7 @@ import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.Range;
 
-import org.firstinspires.ftc.teamcode.subsystems.ShooterAim;
+import org.firstinspires.ftc.teamcode.subsystems.Rotator;
 
 /*
  * Bench test for the shooter on its own: two flywheel motors, two hood servos, and the pivot.
@@ -34,18 +34,15 @@ public class ShooterTest extends OpMode {
     // Check this with the hood linkage disconnected before running both together.
     private static final boolean HOOD2_REVERSED = true;
 
-    // Pivot limits: how far the shooter can turn each way from forward (300 degrees of total travel).
-    private static final double PIVOT_TRAVEL_DEG = ShooterAim.SERVO_RANGE_DEG
-            * ShooterAim.SERVO_GEAR_TEETH / ShooterAim.SHOOTER_GEAR_TEETH;
-    private static final double PIVOT_MIN_DEG = -ShooterAim.NEUTRAL_POSITION * PIVOT_TRAVEL_DEG;
-    private static final double PIVOT_MAX_DEG = (1.0 - ShooterAim.NEUTRAL_POSITION) * PIVOT_TRAVEL_DEG;
+    // Pivot limit: how far the shooter can turn each way from forward (Rotator stays short of the gear stop).
+    private static final double PIVOT_MAX_DEG = Math.toDegrees(Rotator.MAX_ANGLE);
 
     // ---------------- Hardware ----------------
     private DcMotor shooter1;
     private DcMotor shooter2;
     private Servo hood1;
     private Servo hood2;
-    private Servo pivot;
+    private Rotator rotator;
 
     // ---------------- State ----------------
     private boolean shooterOn = false;
@@ -59,7 +56,7 @@ public class ShooterTest extends OpMode {
         shooter2 = hardwareMap.get(DcMotor.class, "shooter2");
         hood1 = hardwareMap.get(Servo.class, "hood1");
         hood2 = hardwareMap.get(Servo.class, "hood2");
-        pivot = hardwareMap.get(Servo.class, "pivot");
+        rotator = new Rotator(hardwareMap);
 
         shooter1.setDirection(DcMotorSimple.Direction.REVERSE);
         shooter2.setDirection(DcMotorSimple.Direction.FORWARD);
@@ -76,9 +73,6 @@ public class ShooterTest extends OpMode {
         // The hub defaults to 600-2400 us, which only gives ~270 degrees.
         setFullRange(hood1);
         setFullRange(hood2);
-
-        // Give the 5-turn pivot servo its full range of travel.
-        ShooterAim.configure(pivot);
     }
 
     @Override
@@ -143,14 +137,13 @@ public class ShooterTest extends OpMode {
         if (gamepad1.aWasPressed()) {
             pivotAngle = 0.0;
         }
-        pivotAngle = Range.clip(pivotAngle, PIVOT_MIN_DEG, PIVOT_MAX_DEG);
+        pivotAngle = Range.clip(pivotAngle, -PIVOT_MAX_DEG, PIVOT_MAX_DEG);
 
-        // Same conversion the real aiming code uses, so this checks the gear math and direction.
-        double position = ShooterAim.positionForAngle(pivotAngle);
-        pivot.setPosition(position);
+        // Same code the real aiming uses, so this checks the gear math and direction.
+        rotator.setAngle(Math.toRadians(pivotAngle));
 
         telemetry.addData("Pivot Angle (deg, + = left)", pivotAngle);
-        telemetry.addData("Pivot Servo Position", "%.4f", position);
+        rotator.addTelemetry(telemetry);
     }
 
     // ---------------- Helpers ----------------
