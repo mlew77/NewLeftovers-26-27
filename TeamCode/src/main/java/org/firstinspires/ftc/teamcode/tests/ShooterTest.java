@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.tests;
 
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
@@ -7,6 +7,8 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.teamcode.subsystems.ShooterAim;
 
 /*
  * Bench test for the shooter on its own: two flywheel motors, two hood servos, and the pivot.
@@ -18,8 +20,8 @@ import com.qualcomm.robotcore.util.Range;
  *   D-pad left / right .. pivot left / right 5 degrees
  *   A ................... pivot back to straight forward (0 degrees)
  */
-@TeleOp(name = "Shooter Bench Test", group = "Test")
-public class ShooterBenchTest extends OpMode {
+@TeleOp(name = "Shooter Test", group = "Test")
+public class ShooterTest extends OpMode {
 
     // ---------------- Tuning ----------------
     private static final double POWER_STEP = 0.05;
