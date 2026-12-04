@@ -37,7 +37,7 @@ public class Rotator {
     // 15 degrees at the servo is 2.5 degrees at the shooter. Set to 0 to use the full 45 degrees.
     private static final double SERVO_LIMIT_MARGIN = Math.toRadians(15);
 
-    // Check these on the robot with the Shooter Bench Test.
+    // Check these on the robot with the Rotator Test.
     private static final double CENTER_POSITION = 0.5;   // servo position where the shooter faces straight forward
     private static final boolean REVERSED = false;       // set true if positive angles turn the shooter right
 

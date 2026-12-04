@@ -130,7 +130,7 @@ public class teleop extends OpMode {
 
         // Start out holding whatever heading the robot is facing.
         targetHeading = drive.getPose().heading();
-        hood.stow();
+        hood.zero();   // hood all the way down (the hood servo is limp until this)
     }
 
     @Override
