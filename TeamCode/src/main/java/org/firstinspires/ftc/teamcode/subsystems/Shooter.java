@@ -6,7 +6,7 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 public class Shooter {
 
-    private static final double SPEED_TOLERANCE = 50; //temporary
+    private static final double SPEED_TOLERANCE = 25; //temporary
 
     private final DcMotorEx shooter1;
 

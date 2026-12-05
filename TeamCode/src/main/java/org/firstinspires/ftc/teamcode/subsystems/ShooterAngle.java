@@ -41,7 +41,7 @@ public class ShooterAngle {
     /** Farthest the hood can tilt up from zero, in degrees. A few short of the ~90 degree stop so the servo doesn't stall on it. */
     public static final double MAX_ANGLE = 85;
 
-    private final Servo servo;
+    private final Servo shootAngle;
 
     private double zeroPosition = ZERO_POSITION;   // only changes if the Shooter Angle Test nudges it
     private double targetAngle = 0.0;              // angle last asked for, before clipping (degrees)
@@ -50,12 +50,12 @@ public class ShooterAngle {
     private boolean positionSent = false;          // the servo is limp until it's sent a position
 
     public ShooterAngle(HardwareMap hardwareMap) {
-        servo = hardwareMap.get(Servo.class, "shootangle");   // name in the robot configuration
+        shootAngle = hardwareMap.get(Servo.class, "shootangle");   // name in the robot configuration
 
         // goBILDA 300-degree servos need 500-2500 us for their full range.
         // The hub defaults to 600-2400 us, which only gives ~270 degrees.
-        if (servo instanceof PwmControl) {
-            ((PwmControl) servo).setPwmRange(new PwmControl.PwmRange(500, 2500));
+        if (shootAngle instanceof PwmControl) {
+            ((PwmControl) shootAngle).setPwmRange(new PwmControl.PwmRange(500, 2500));
         }
     }
 
@@ -66,7 +66,7 @@ public class ShooterAngle {
 
         double offset = angle / SERVO_RANGE_DEG;
         position = REVERSED ? zeroPosition - offset : zeroPosition + offset;
-        servo.setPosition(position);
+        shootAngle.setPosition(position);
         positionSent = true;
     }
 
